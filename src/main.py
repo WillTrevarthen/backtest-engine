@@ -10,6 +10,7 @@ from strategies.macd import MACDStrategy
 from strategies.kalman_trend import KalmanTrendStrategy
 from strategies.kalman_momentum_ensemble import KalmanMomentumEnsembleStrategy
 from strategies.sma_crossover_acceleration import SMAAcceleration
+from strategies.simple_sma_crossover import SimpleSMACrossover
 import yfinance as yf
 import pandas as pd
 from config import TICKER, START_DATE, END_DATE
@@ -38,7 +39,8 @@ if __name__ == "__main__":
         process_variance=1e-5,
         measurement_variance=0.01,
     )
-    sma_acceleration = SMAAcceleration(short_window=20, long_window=100, vol_window=20, allowed_regimes=['momentum', 'mean_reverting'])
+    sma_acceleration = SMAAcceleration(short_window=20, long_window=100, vol_window=20, allowed_regimes=['momentum', 'neutral', 'mean_reverting'])
+    simple_sma_crossover = SimpleSMACrossover()
 
     strategies = [
         ('SMA_20', sma_20),
@@ -53,7 +55,8 @@ if __name__ == "__main__":
         ('MACD', macd),
         ('Kalman_Trend', kalman_trend),
         ('Kalman_Momentum_Ensemble', kalman_momentum_ensemble),
-        ('SMA_Acceleration', sma_acceleration)
+        ('SMA_Acceleration', sma_acceleration),
+        ('Simple_SMA_Crossover', simple_sma_crossover)
     ]
 
     # Run backtest
@@ -62,7 +65,7 @@ if __name__ == "__main__":
         for name, strategy in strategies
     ]
 
-    backtest_engine = BacktestEngine(sma_acceleration)
+    backtest_engine = BacktestEngine(simple_sma_crossover)
     buy_and_hold_results = backtest_engine.buy_and_hold(data)
 
     backtest_engine.plot_results_against_buy_and_hold(strategy_results, buy_and_hold_results)

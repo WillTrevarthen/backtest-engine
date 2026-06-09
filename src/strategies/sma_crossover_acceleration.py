@@ -71,6 +71,7 @@ class SMAAcceleration:
             sell_signal = (
                 data['Acceleration_Down'].iloc[i - 1]
                 or data['SMA_Short'].iloc[i - 1] < data['SMA_Long'].iloc[i - 1]
+                or data['Regime'] is False
             )
 
             if buy_signal:

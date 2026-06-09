@@ -1,15 +1,98 @@
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+import warnings
 
 class BacktestEngine:
     def __init__(self, strategy, initial_capital=100000):
         self.strategy = strategy
         self.initial_capital = initial_capital 
 
-    def _classify_regime(self, data):
+    def _classify_regime_with_sma(self, data):
         regime_sma = data['Close'].rolling(window=100).mean()
         data['Regime'] = np.where(data['Close'] > regime_sma, 'momentum', 'mean_reverting')
+        return data
+
+    def _build_regime_features(self, data, volatility_window=20, trend_window=50):
+        close = data['Close']
+        returns = close.pct_change()
+        volatility = returns.rolling(window=volatility_window).std()
+        trend = close.pct_change(periods=trend_window)
+        mean_reversion = returns.rolling(window=volatility_window).corr(returns.shift(1))
+
+        features = pd.DataFrame(
+            {
+                'Returns': returns,
+                'Volatility': volatility,
+                'Trend': trend,
+                'Mean_Reversion': mean_reversion,
+            },
+            index=data.index,
+        ).replace([np.inf, -np.inf], np.nan)
+
+        return features.dropna()
+
+    def _standardise_features(self, features):
+        std = features.std(ddof=0).replace(0, 1)
+        return ((features - features.mean()) / std).to_numpy()
+
+    def _map_hmm_states_to_regimes(self, features, hidden_states):
+        state_stats = features.copy()
+        state_stats['State'] = hidden_states
+        state_stats = state_stats.groupby('State').agg(
+            Returns=('Returns', 'mean'),
+            Volatility=('Volatility', 'mean'),
+            Trend=('Trend', 'mean'),
+            Mean_Reversion=('Mean_Reversion', 'mean'),
+        )
+
+        momentum_scores = state_stats['Returns'] + state_stats['Trend'] - state_stats['Volatility']
+        mean_reversion_scores = -state_stats['Mean_Reversion'] - state_stats['Volatility'].rank(pct=True)
+
+        momentum_state = momentum_scores.idxmax()
+        remaining_states = state_stats.index.drop(momentum_state)
+        mean_reverting_state = mean_reversion_scores.loc[remaining_states].idxmax()
+
+        return {
+            state: (
+                'momentum'
+                if state == momentum_state
+                else 'mean_reverting'
+                if state == mean_reverting_state
+                else 'neutral'
+            )
+            for state in state_stats.index
+        }
+
+    def _classify_regime(self, data):
+        features = self._build_regime_features(data)
+        if len(features) < 60:
+            return self._classify_regime_with_sma(data)
+
+        try:
+            from hmmlearn.hmm import GaussianHMM
+        except ImportError:
+            warnings.warn(
+                'hmmlearn is not installed; falling back to SMA-based regime classification.',
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            return self._classify_regime_with_sma(data)
+
+        model = GaussianHMM(
+            n_components=3,
+            covariance_type='diag',
+            n_iter=1000,
+            random_state=42,
+        )
+
+        feature_values = self._standardise_features(features)
+        model.fit(feature_values)
+        hidden_states = model.predict(feature_values)
+        state_to_regime = self._map_hmm_states_to_regimes(features, hidden_states)
+
+        regimes = pd.Series(index=features.index, data=hidden_states).map(state_to_regime)
+        data['Regime'] = regimes.reindex(data.index).ffill().bfill()
         return data
 
     def run_backtest(self, data):
