@@ -11,6 +11,7 @@ from strategies.kalman_trend import KalmanTrendStrategy
 from strategies.kalman_momentum_ensemble import KalmanMomentumEnsembleStrategy
 from strategies.sma_crossover_acceleration import SMAAcceleration
 from strategies.simple_sma_crossover import SimpleSMACrossover
+from strategies.xlu_spy import XLURatioStrategy
 import yfinance as yf
 import pandas as pd
 from config import TICKER, START_DATE, END_DATE
@@ -20,6 +21,10 @@ if __name__ == "__main__":
     data = yf.download(TICKER, start=START_DATE, end=END_DATE)
     if isinstance(data.columns, pd.MultiIndex):
         data = data.xs(TICKER, axis=1, level='Ticker')
+    
+    xlu_data = yf.download('XLU', start=START_DATE, end=END_DATE)
+    if isinstance(xlu_data.columns, pd.MultiIndex):
+        xlu_data = xlu_data.xs('XLU', axis=1, level='Ticker')
 
     # Initialize strategy and backtest engine
     sma_20 = SMAStrategy(percentage_above=0.005, percentage_below=0.005, sma_period=20)
@@ -41,6 +46,7 @@ if __name__ == "__main__":
     )
     sma_acceleration = SMAAcceleration(short_window=20, long_window=100, vol_window=20, allowed_regimes=['momentum', 'neutral', 'mean_reverting'])
     simple_sma_crossover = SimpleSMACrossover()
+    xlu_spy = XLURatioStrategy(xlu_data)
 
     strategies = [
         ('SMA_20', sma_20),
@@ -56,7 +62,8 @@ if __name__ == "__main__":
         ('Kalman_Trend', kalman_trend),
         ('Kalman_Momentum_Ensemble', kalman_momentum_ensemble),
         ('SMA_Acceleration', sma_acceleration),
-        ('Simple_SMA_Crossover', simple_sma_crossover)
+        ('Simple_SMA_Crossover', simple_sma_crossover),
+        ('XLU_SPY', xlu_spy),
     ]
 
     # Run backtest
@@ -65,7 +72,7 @@ if __name__ == "__main__":
         for name, strategy in strategies
     ]
 
-    backtest_engine = BacktestEngine(simple_sma_crossover)
+    backtest_engine = BacktestEngine(xlu_spy)
     buy_and_hold_results = backtest_engine.buy_and_hold(data)
 
     backtest_engine.plot_results_against_buy_and_hold(strategy_results, buy_and_hold_results)
